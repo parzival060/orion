@@ -36,14 +36,14 @@ Clona el repo (o bájalo como .zip desde GitHub) y corre el instalador de tu sis
 **Mac**, en Terminal:
 
 ```bash
-git clone https://github.com/<dueño>/orion.git && cd orion
+git clone https://github.com/parzival060/orion.git && cd orion
 bash instalar-mac.sh
 ```
 
 **Windows**, en PowerShell:
 
 ```powershell
-git clone https://github.com/<dueño>/orion.git; cd orion
+git clone https://github.com/parzival060/orion.git; cd orion
 powershell -ExecutionPolicy Bypass -File .\instalar-windows.ps1
 ```
 
