@@ -147,8 +147,9 @@ struct Shell {
     menu: Mutex<Option<(MenuItem<Wry>, MenuItem<Wry>)>>,
 }
 // Regla: el candado de `st` nunca se tiene mientras se llama a la ventana (Windows avisa del movimiento en el mismo hilo).
-fn sh(app: &AppHandle) -> tauri::State<'_, Shell> {
-    app.state::<Shell>()
+fn sh(app: &AppHandle) -> &Shell {
+    // inner() presta el estado por lo que vive el AppHandle; sin él, cada .lock() quedaba sobre un temporal (E0716)
+    app.state::<Shell>().inner()
 }
 fn win(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window("main")
