@@ -81,10 +81,15 @@ if ($extras.Count) { & $venvPy -m pip install -q $extras }
 Write-Host 'Voz: Windows trae "Microsoft Raul" y "Microsoft Sabina" en español. Si no aparecen: Configuración → Hora e idioma → Voz → Agregar voces → Español (México).'
 
 Paso '5/6 · La app'
-Write-Host 'Baja el instalador de la app (Orion_x64-setup.exe) de la página de Releases del repo en GitHub y ábrelo.'
-if ((Hay 'gh') -and (Si '¿Lo bajo yo con gh (necesitas haber hecho gh auth login)?')) {
-  Push-Location $Repo; gh release download --pattern '*setup.exe' --dir (Join-Path $Orion 'instalador') --clobber; Pop-Location
-  Get-ChildItem (Join-Path $Orion 'instalador') -Filter '*setup.exe' | Select-Object -First 1 | ForEach-Object { Start-Process $_.FullName }
+$rel = $null
+try { $rel = (Invoke-RestMethod 'https://api.github.com/repos/parzival060/orion/releases')[0] } catch {}
+$exe = $rel.assets | Where-Object { $_.name -like '*setup.exe' } | Select-Object -First 1
+if ($exe -and (Si "¿Bajo e instalo la app ($($exe.name), $([math]::Round($exe.size / 1MB, 1)) MB, de GitHub)?")) {
+  $dest = Join-Path $Orion $exe.name
+  Invoke-WebRequest $exe.browser_download_url -OutFile $dest
+  Start-Process $dest -Wait
+} else {
+  Write-Host 'Baja el instalador de la app (*_x64-setup.exe) de https://github.com/parzival060/orion/releases y ábrelo.'
 }
 
 Paso '6/6 · Que use tu suscripción de Claude'
