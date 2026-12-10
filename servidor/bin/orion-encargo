@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Encargos largos del asistente en segundo plano: tú sigues platicando y te avisa al terminar.
+  orion-encargo "pedido completo, con todo el contexto"   lo pone en la fila (el servidor lo corre)
+  orion-encargo lista                                     los últimos y cómo van
+  orion-encargo ver N                                     el resultado completo del encargo N"""
+import json, os, sys, time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import plataforma as PL  # noqa: E402
+
+DIR = PL.ORION / 'encargos'
+
+
+def todos():
+    out = []
+    for f in sorted(DIR.glob('*.json')) if DIR.is_dir() else []:
+        try:
+            out.append(json.loads(f.read_text(encoding='utf-8')))
+        except (OSError, ValueError):
+            pass
+    return sorted(out, key=lambda e: e['id'])
+
+
+def main(a):
+    if not a:
+        print(__doc__)
+        return 2
+    if a[0] == 'lista':
+        es = todos()[-6:]
+        for e in es:
+            print(f"{e['id']}. {e['estado']} · {e['pedido'][:70]}" + (f" → {e.get('resultado', '')[:120]}" if e.get('resultado') else ''))
+        return 0 if es else print('No hay encargos.')
+    if a[0] == 'ver' and len(a) > 1:
+        e = next((e for e in todos() if str(e['id']) == a[1]), None)
+        return print(json.dumps(e, ensure_ascii=False, indent=1) if e else 'No existe ese encargo.')
+    DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    n = max([e['id'] for e in todos()] + [0]) + 1
+    (DIR / f'{n:04d}.json').write_text(json.dumps({'id': n, 'pedido': ' '.join(a)[:4000], 'estado': 'en cola', 'creado': time.time()},
+                                                  ensure_ascii=False), encoding='utf-8')
+    print(f'Encargo {n} en la fila; te aviso cuando termine.')
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

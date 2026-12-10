@@ -1,0 +1,25 @@
+[package]
+name = "orion"
+version = "0.1.0"
+description = "Orión para Windows"
+edition = "2021"
+rust-version = "1.77.2"
+
+[build-dependencies]
+tauri-build = { version = "2.5", features = [] }
+
+[dependencies]
+# 2.12: trae on_permission_request (permiso de cámara y micrófono solo para la página propia)
+tauri = { version = "2.12", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2.2"
+tauri-plugin-notification = "2.2"
+tauri-plugin-single-instance = "2.2"
+serde_json = "1"
+
+[profile.release]
+# chico y sin sorpresas: la app solo es la ventana; el trabajo pesado vive en el servidor de Python
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

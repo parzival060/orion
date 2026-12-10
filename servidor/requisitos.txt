@@ -1,0 +1,17 @@
+# El servidor no necesita nada de esto: corre solo con Python 3.10+ (biblioteca estándar).
+# Estos paquetes son opcionales; van en ~/.orion/venv (el servidor y orion-voz / orion-caras lo prefieren si existe):
+#   python3 -m venv ~/.orion/venv && ~/.orion/venv/bin/python -m pip install -r requisitos.txt
+#   (Windows: %USERPROFILE%\.orion\venv\Scripts\python.exe -m pip install -r requisitos.txt)
+
+# oído en el navegador (Windows o ?voz-web): reconocimiento de voz local. Luego: python3 server.py --bajar-modelo
+vosk>=0.3.45
+
+# orion-voz: la huella de tu voz para los "sí"
+numpy
+resemblyzer
+librosa
+
+# orion-caras: reconocer caras (centinela, "¿quién es?")
+opencv-python
+insightface
+onnxruntime

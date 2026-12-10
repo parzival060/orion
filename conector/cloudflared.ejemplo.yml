@@ -1,0 +1,14 @@
+# Copia este archivo a ~/.orion/conector/cloudflared.yml (en Windows: C:\Users\<tú>\.orion\conector\cloudflared.yml)
+# y cambia lo que está entre <>. Cómo sacar cada dato: LEEME.md, paso "El túnel".
+tunnel: <ID-DEL-TUNEL>                      # lo imprime `cloudflared tunnel create conector`
+credentials-file: <RUTA>/<ID-DEL-TUNEL>.json  # Mac: /Users/<tú>/.cloudflared/…  Windows: C:\Users\<tú>\.cloudflared\…
+ingress:
+  # solo la ruta /mcp sale a internet; todo lo demás se contesta 404 aquí mismo
+  - hostname: <claude.tudominio.com>
+    path: ^/mcp$
+    service: http://127.0.0.1:8787            # el puerto de "conector.puerto" en tu config
+  # opcional, para el atajo del iPhone (ver iphone/LEEME.md): solo /orion/voz llega al servidor del asistente
+  # - hostname: <claude.tudominio.com>
+  #   path: ^/orion/voz$
+  #   service: http://127.0.0.1:8791          # el "puerto" de tu config
+  - service: http_status:404

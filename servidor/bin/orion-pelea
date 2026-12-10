@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""Protocolo pelea: boxeas contra el asistente con la cámara, en pantalla completa.
+  orion-pelea            abre el ring (lo abre el servidor al ver este comando)
+  orion-pelea marcador   cómo van las peleas"""
+import json, os, sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import plataforma as PL  # noqa: E402
+
+if sys.argv[1:2] == ['marcador']:
+    c = PL.config()
+    try:
+        p = json.loads((PL.ORION / 'pelea.json').read_text(encoding='utf-8'))['peleas']
+    except (OSError, ValueError, KeyError):
+        p = []
+    k, o = sum(x.get('gana') == 'usuario' for x in p), sum(x.get('gana') == 'asistente' for x in p)
+    u = p[-1] if p else None
+    gano = {'usuario': c['usuario'], 'asistente': c['asistente']}.get(u.get('gana'), 'nadie') if u else ''
+    print(f"peleas: {len(p)} · {c['usuario']} {k} · {c['asistente']} {o}"
+          + (f" · la última: ganó {gano} ({u.get('golpes_usuario')} golpes de {c['usuario']})" if u else ''))
+else:
+    print('ring abierto en pantalla completa con la cámara; "me rindo" o Esc para salir')

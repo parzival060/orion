@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Memoria de todo: busca en el vault y en lo que has platicado con el asistente.
+  orion-buscar "qué dije de las vacaciones"        lo más parecido de todas partes
+  orion-buscar --en platicas|vault "vacaciones"     solo en un lugar
+Sin índice ni modelo cargado (cero RAM extra): lee los archivos al momento, que son chicos.
+ponytail: palabras clave sin acentos; si un día no alcanza, embeddings locales con el mismo formato de salida."""
+import json, os, re, sys, time, unicodedata
+from pathlib import Path
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import plataforma as PL  # noqa: E402
+
+CFG = PL.config()
+VAULT = Path(CFG['vault']).expanduser() if CFG['vault'] else None
+PRIVADAS = {str(p).replace('\\', '/').lower() for p in CFG.get('privadas') or []}
+VACIAS = set('que de la el los las un una y o a en con por para del al lo le se me te mi tu su es son fue era como mas '
+             'pero ya si no eso esa este esta qué cuál cuando donde dijo dije hablamos platicamos sobre acerca'.split())
+
+
+def plano(s):
+    return unicodedata.normalize('NFKD', s.lower()).encode('ascii', 'ignore').decode()
+
+
+def fuentes(en):
+    if en in (None, 'vault') and VAULT and VAULT.is_dir():
+        for p in VAULT.rglob('*.md'):
+            rel = unicodedata.normalize('NFC', p.relative_to(VAULT).as_posix())
+            if rel.lower() not in PRIVADAS and not any(x.startswith('.') for x in rel.split('/')):
+                yield f'vault: {rel[:-3]}', p
+    if en in (None, 'platicas'):
+        for p in sorted((PL.ORION / 'platicas').glob('*.jsonl')):
+            yield f"plática con {CFG['asistente']}", p
+
+
+def lineas(etiqueta, p):
+    try:
+        txt = p.read_text(encoding='utf-8', errors='ignore')
+    except OSError:
+        return
+    if p.suffix == '.jsonl':
+        for l in txt.splitlines():
+            try:
+                d = json.loads(l)
+            except ValueError:
+                continue
+            cuando = time.strftime('%d/%m %H:%M', time.localtime(d.get('t', 0)))
+            yield (f'{etiqueta} {cuando}', f"{CFG['usuario']}: {d.get('usuario') or '(habló primero el asistente)'} · "
+                                           f"{CFG['asistente']}: {d.get('asistente', '')}")
+    else:
+        for l in txt.splitlines():
+            if l.strip():
+                yield etiqueta, l.strip()
+
+
+def main(a):
+    en = None
+    if a[:1] == ['--en'] and len(a) > 2:
+        en, a = a[1], a[2:]
+    q = [w for w in re.findall(r'\w+', plano(' '.join(a))) if len(w) > 2 and w not in VACIAS]
+    if not q:
+        print(__doc__)
+        return 2
+    hits = []
+    for etiqueta, p in fuentes(en):
+        for donde, l in lineas(etiqueta, p):
+            pl = plano(l)
+            n = sum(1 for w in q if w in pl)
+            if n:
+                hits.append((n / len(q), n, donde, l))
+    hits.sort(key=lambda h: (-h[0], len(h[3])))
+    if not hits:
+        print('No encontré nada con esas palabras. Prueba con otras (sinónimos, nombres, fechas).')
+        return 1
+    for score, n, donde, l in hits[:8]:
+        print(f'[{donde}] {l[:300]}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

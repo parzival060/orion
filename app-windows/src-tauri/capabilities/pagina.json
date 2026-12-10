@@ -1,0 +1,7 @@
+{
+  "identifier": "pagina",
+  "description": "La página del servidor local (http://127.0.0.1:<puerto>) le manda mensajes a la app: holograma, avisos, voz y log. Nada más.",
+  "windows": ["main"],
+  "remote": { "urls": ["http://127.0.0.1:*", "http://localhost:*"] },
+  "permissions": ["allow-mensaje"]
+}

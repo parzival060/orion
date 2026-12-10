@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Deja al asistente (y al conector, si lo usas) con un acceso a Claude que no se vence al reiniciar (dura ~1 año).
+Pasos, en la terminal:
+  1. claude setup-token      → entra con tu cuenta en el navegador y copia el token que te da al final
+  2. orion-login             → lo toma del portapapeles, lo guarda privado y lo prueba
+El token no se imprime ni se queda en el portapapeles. Para quitarlo, borra ~/.orion/claude-oauth-token."""
+import os, re, subprocess, sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import plataforma as PL  # noqa: E402
+
+
+def main():
+    t = re.sub(r'\s', '', PL.portapapeles() or '')
+    if not t.startswith('sk-ant-oat'):
+        print("No veo el token en el portapapeles. Corre 'claude setup-token', copia el token que te da y vuelve a correr orion-login.")
+        return 1
+    PL.ORION.mkdir(mode=0o700, parents=True, exist_ok=True)
+    f = PL.ORION / 'claude-oauth-token'
+    fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w') as h:
+        h.write(t)
+    PL.portapapeles('')
+    try:
+        r = subprocess.run([PL.claude(), '-p', 'Contesta solo: listo', '--model', 'haiku'], capture_output=True, text=True,
+                           encoding='utf-8', timeout=60, cwd=str(PL.ORION), env=dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN=t))
+        sale = (r.stdout + r.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        sale = str(e)
+    if 'listo' in sale.lower():
+        print('Listo: el asistente ya tiene acceso a Claude que no se vence al reiniciar.')
+        return 0
+    print(f'Guardé el token, pero la prueba falló: {sale[-120:]}')
+    return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

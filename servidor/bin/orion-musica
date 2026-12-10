@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Música por voz sin clics (Spotify). En Mac, Spotify obedece directo por su propio AppleScript; en Windows se abre el
+enlace spotify: y se usan las teclas de medios. El asistente busca el link con WebSearch y lo pasa aquí.
+  orion-musica LINK|URI       pone esa canción, álbum, playlist o artista (open.spotify.com/… o spotify:…)
+  orion-musica pausa | sigue | siguiente | anterior | que-suena | volumen N"""
+import json, os, re, sys, time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import plataforma as PL  # noqa: E402
+
+URI = re.compile(r'(?:open\.spotify\.com/(?:intl-[a-z-]+/)?|spotify:)(track|album|playlist|artist|episode|show)[/:]([A-Za-z0-9]+)')
+
+
+def main(a):
+    x = a[0] if a else ''
+    if m := URI.search(x):
+        if PL.musica_poner(m[1], m[2]):
+            print('sonando: ' + PL.musica_suena())
+            return print('datos: ' + json.dumps(PL.musica_datos(), ensure_ascii=False))
+        print('Spotify no arrancó la canción (¿sin sesión, sin internet o no está instalado?)')
+        return 1
+    if x in ('pausa', 'sigue', 'siguiente', 'anterior'):
+        PL.musica_control(x)
+        time.sleep(.6)
+        return print(PL.musica_suena() or 'en pausa')
+    if x == 'que-suena':
+        return print(PL.musica_suena() or 'no suena nada')
+    if x == 'volumen' and len(a) > 1 and a[1].isdigit():
+        return print('volumen ' + a[1] if PL.musica_volumen(int(a[1])) else 'en este sistema el volumen de Spotify no se controla desde aquí')
+    print(__doc__)
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

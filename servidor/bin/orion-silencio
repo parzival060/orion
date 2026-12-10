@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Que el asistente no te hable por su cuenta (sigue contestando cuando le hablas tú).
+  orion-silencio [HORAS]   por esas horas (2 si no dices)      orion-silencio hoy   hasta mañana a las 8
+  orion-silencio fin       ya puede volver a hablarte"""
+import os, sys, time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import plataforma as PL  # noqa: E402
+
+F = PL.ORION / 'silencio'
+a = sys.argv[1] if len(sys.argv) > 1 else '2'
+if a == 'fin':
+    F.unlink(missing_ok=True)
+    print('Listo: ya puedo volver a hablarte por mi cuenta.')
+elif a == 'hoy':
+    m = time.localtime(time.time() + 86400)
+    F.write_text(str(time.mktime((m.tm_year, m.tm_mon, m.tm_mday, 8, 0, 0, 0, 0, -1))))
+    print('Listo: no te hablo por mi cuenta hasta mañana a las 8.')
+else:
+    try:
+        h = float(a)
+    except ValueError:
+        print(__doc__)
+        sys.exit(2)
+    F.write_text(str(time.time() + h * 3600))
+    print(f'Listo: no te hablo por mi cuenta en {a} h.')

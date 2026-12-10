@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Caras que el asistente reconoce, todo en tu compu (insightface buffalo_l, ya descargado en ~/.insightface).
+  orion-caras registrar NOMBRE [imagen...]   sin imágenes toma 3 fotos con la cámara; debe salir una sola cara
+  orion-caras quien imagen...                dice quién sale (las fotos de una misma toma se juntan en una línea)
+  orion-caras lista | borrar NOMBRE
+  orion-caras dato NOMBRE "mi hermano"       lo breve que el asistente enseña junto a su recuadro en vivo (solo lo que digas tú)
+  orion-caras vivo [SEGUNDOS]                abre la cámara en vivo en el holograma con recuadros y nombres (30 s)
+  orion-caras vistos                         quién se ha visto en vivo en el último minuto
+  orion-caras servir                         (para el servidor) se queda cargado mientras la cámara en vivo está abierta
+Solo se guarda la huella numérica de cada cara (no la foto), en ~/.orion/caras (0600). Registrar a otra persona es
+con su permiso. Necesita los paquetes opcionales de caras (requisitos.txt)."""
+import json, os, subprocess, sys
+import warnings; warnings.filterwarnings('ignore')
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import plataforma as PL  # noqa: E402
+
+
+def _extras(*mods):
+    """Los paquetes opcionales (requisitos.txt). Si faltan aquí pero existe ~/.orion/venv, se corre con ese Python."""
+    import importlib.util
+    if all(importlib.util.find_spec(m) for m in mods):
+        return True
+    py = PL.python_extras()
+    if os.path.abspath(py) != os.path.abspath(sys.executable):
+        sys.exit(subprocess.run([py, os.path.abspath(__file__), *sys.argv[1:]]).returncode)
+    return False
+
+
+DIR = str(PL.ORION / 'caras')
+DB = os.path.join(DIR, 'caras.json')
+DATOS = os.path.join(DIR, 'datos.json')  # {nombre: {"dato": "mi hermano", "visto": epoch}}; sin fotos ni nada sensible
+UMBRAL = 0.42  # ponytail: parecido coseno de ArcFace; misma persona suele dar >0.5, otra <0.3. Súbelo si confunde gente
+
+
+def cargar():
+    try:
+        return json.load(open(DB, encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+
+
+def guardar(db):
+    os.makedirs(DIR, mode=0o700, exist_ok=True)
+    fd = os.open(DB + '.tmp', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        json.dump(db, f)
+    os.replace(DB + '.tmp', DB)
+
+
+def caras(paths):
+    """Por imagen, las caras de izquierda a derecha como vectores normalizados."""
+    import cv2
+    from insightface.app import FaceAnalysis
+    app = FaceAnalysis(allowed_modules=['detection', 'recognition'], providers=['CPUExecutionProvider'])
+    app.prepare(ctx_id=-1, det_size=(640, 640))
+    out = []
+    for p in paths:
+        img = cv2.imread(p)
+        fs = sorted(app.get(img), key=lambda f: f.bbox[0]) if img is not None else []
+        out.append([f.normed_embedding for f in fs])
+    return out
+
+
+def servir():
+    """Reconocedor residente para la cámara en vivo: carga el modelo una vez y por cada recorte (una ruta por línea en
+    stdin) contesta {"nombre", "p"} de la cara más grande. El servidor lo apaga en cuanto se cierra la cámara."""
+    import cv2, numpy as np, onnxruntime as ort
+    # ponytail: solo los 2 modelos que hacen falta (FaceAnalysis abre los 5 del paquete y la memoria no regresa: 561 MB
+    # medido el 30 nov), sin la reserva de memoria de ONNX y con 2 hilos para no quitarte CPU
+    class _Ligera(ort.InferenceSession):  # insightface hereda de esta clase, así que se reemplaza por una subclase
+        def __init__(self, path, sess_options=None, **kw):
+            o = sess_options or ort.SessionOptions()
+            o.enable_cpu_mem_arena = False
+            o.enable_mem_pattern = False
+            o.intra_op_num_threads = 2
+            o.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC  # sin copias optimizadas de los pesos
+            super().__init__(path, sess_options=o, **kw)
+    ort.InferenceSession = _Ligera
+    from insightface.model_zoo import get_model
+    from insightface.utils import face_align
+    m = os.path.expanduser('~/.insightface/models/buffalo_l')
+    det = get_model(m + '/det_10g.onnx', providers=['CPUExecutionProvider'])
+    det.prepare(ctx_id=-1, input_size=(320, 320))  # recortes chicos: 320 basta
+    rec = get_model(m + '/w600k_r50.onnx', providers=['CPUExecutionProvider'])
+    rec.prepare(ctx_id=-1)
+
+    class _App:  # lo único de FaceAnalysis que se usa: la cara más grande y su huella normalizada
+        @staticmethod
+        def get(img):
+            caj, kps = det.detect(img, max_num=0, metric='default')
+            out = []
+            for i in range(len(caj)):
+                e = rec.get_feat(face_align.norm_crop(img, landmark=kps[i], image_size=rec.input_size[0])).flatten()
+                out.append(type('F', (), {'bbox': caj[i][:4], 'normed_embedding': e / np.linalg.norm(e)}))
+            return out
+    app = _App()
+    db, mt = {}, 0
+    for line in sys.stdin:
+        try:
+            if os.path.getmtime(DB) != mt:  # si registras a alguien con la cámara abierta, ya lo reconoce
+                mt, db = os.path.getmtime(DB), {k: np.array(v) for k, v in cargar().items()}
+            img = cv2.imread(line.strip())
+            fs = sorted(app.get(img), key=lambda f: -(f.bbox[2] - f.bbox[0])) if img is not None else []
+            if not fs:
+                print(json.dumps({'nombre': None}), flush=True)
+                continue
+            e = fs[0].normed_embedding
+            p, k = max(((float(np.max(v @ e)), k) for k, v in db.items()), default=(0.0, None))
+            print(json.dumps({'nombre': k if p >= UMBRAL else '', 'p': round(p, 3)}, ensure_ascii=False), flush=True)
+        except Exception as x:  # un recorte roto no tumba al reconocedor
+            print(json.dumps({'nombre': None, 'error': str(x)[:80]}), flush=True)
+
+
+def foto(n=3):
+    r = subprocess.run(PL.comando('orion-ver', 'camara', n), capture_output=True, text=True, encoding='utf-8',
+                       env=dict(os.environ, ORION_SIN_CARAS='1'), timeout=40)
+    ps = [l for l in r.stdout.split() if l.endswith('.jpg')]
+    if not ps:
+        sys.exit(r.stdout.strip() or 'no pude tomar la foto')
+    return ps
+
+
+def main(a):
+    db = cargar()
+    if a[:1] in (['servir'], ['registrar'], ['quien']) and not _extras('cv2', 'insightface', 'onnxruntime', 'numpy'):
+        sys.exit('faltan los paquetes de caras (insightface, onnxruntime, opencv): ver servidor/requisitos.txt')
+    if a[:1] == ['servir']:
+        return servir()
+    if a[:1] == ['vivo']:  # lo abre el servidor al ver este comando; aquí solo se avisa
+        seg = a[1] if len(a) > 1 and a[1].isdigit() else '30'
+        return print(f'cámara en vivo abierta {seg} s en el holograma; en unos segundos corre `orion-caras vistos` para saber quién está')
+    if a[:1] == ['vistos']:
+        import urllib.request
+        try:
+            puerto = os.environ.get('ORION_PUERTO') or PL.config()['puerto']
+            d = json.load(urllib.request.urlopen(f'http://127.0.0.1:{puerto}/api/caras/vistos', timeout=5))
+        except Exception:
+            return print('no pude preguntar al servidor del asistente')
+        partes = [f"{n}{' (' + x + ')' if x else ''}" for n, x in d.get('nombres', [])] + ([f"{d['sin']} sin registrar"] if d.get('sin') else [])
+        return print('caras en vivo (último minuto): ' + (', '.join(partes) if partes else 'todavía nadie; espera unos segundos'))
+    if a[:1] == ['dato'] and len(a) > 1:
+        try:
+            datos = json.load(open(DATOS, encoding='utf-8'))
+        except (OSError, ValueError):
+            datos = {}
+        n = a[1]
+        k = next((k for k in db if k.lower() == n.lower()), None)
+        if not k:
+            sys.exit(f'no tengo registrado a {n}; primero registra su cara (con su permiso)')
+        if len(a) > 2:
+            datos.setdefault(k, {})['dato'] = ' '.join(a[2:])[:80]
+            os.makedirs(DIR, mode=0o700, exist_ok=True)
+            fd = os.open(DATOS + '.tmp', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump(datos, f, ensure_ascii=False)
+            os.replace(DATOS + '.tmp', DATOS)
+        return print(f"{k}: {datos.get(k, {}).get('dato') or 'sin dato'}")
+    if a[:1] == ['lista']:
+        print(', '.join(f'{k} ({len(v)} fotos)' for k, v in db.items()) or 'no hay nadie registrado')
+    elif a[:1] == ['borrar'] and len(a) > 1:
+        n = ' '.join(a[1:])
+        k = next((k for k in db if k.lower() == n.lower()), None)
+        if not k:
+            sys.exit(f'no tengo registrado a {n}')
+        del db[k]; guardar(db); print(f'borré la cara de {k}')
+    elif a[:1] == ['registrar'] and len(a) > 1:
+        imgs = [x for x in a[1:] if os.path.isfile(x)]
+        n = ' '.join(x for x in a[1:] if x not in imgs).strip()
+        fs = caras(imgs or foto())
+        buenas = [c[0].tolist() for c in fs if len(c) == 1]
+        if not buenas:
+            sys.exit('no pude registrar: necesito que salga una sola cara, de frente y con luz'
+                     + (' (salieron varias)' if any(len(c) > 1 for c in fs) else ''))
+        k = next((k for k in db if k.lower() == n.lower()), n)
+        db[k] = (db.get(k, []) + buenas)[-20:]
+        guardar(db); print(f'registré a {k} ({len(buenas)} fotos nuevas, {len(db[k])} en total)')
+    elif a[:1] == ['quien'] and len(a) > 1:
+        import numpy as np
+        fs = caras(a[1:])
+        top = max((len(c) for c in fs), default=0)
+        if not top:
+            return print('caras: no se ve ninguna cara')
+        nombres = set()
+        desconocidas = 0
+        for c in fs:
+            sin = 0
+            for e in c:
+                best = max(((float(np.max(np.array(v) @ e)), k) for k, v in db.items()), default=(0, None))
+                if best[0] >= UMBRAL:
+                    nombres.add(best[1])
+                else:
+                    sin += 1
+            desconocidas = max(desconocidas, sin)
+        partes = sorted(nombres) + ([f'{desconocidas} sin registrar'] if desconocidas else [])
+        print(f'caras (reconocimiento local, {top} a la vez): ' + ', '.join(partes))
+    else:
+        print(__doc__); sys.exit(2)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

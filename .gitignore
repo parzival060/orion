@@ -1,0 +1,13 @@
+# nada personal entra al repo
+*.token
+token
+hosts
+*.log
+*.jsonl
+__pycache__/
+app-windows/src-tauri/target/
+app-windows/node_modules/
+.DS_Store
+config.json
+app-windows/src-tauri/gen/
+app-windows/package-lock.json

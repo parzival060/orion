@@ -1,0 +1,14 @@
+{
+  "name": "orion-windows",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Orión para Windows: el cerebro flotante y su voz (Tauri v2)",
+  "scripts": {
+    "tauri": "tauri",
+    "build": "tauri build",
+    "dev": "tauri dev"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.4"
+  }
+}

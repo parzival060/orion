@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tu voz para __ASISTENTE__</title>
+<style>
+  :root {
+    --bg: #05070a; --ink: #e9eef3; --dim: #7c8a99; --line: rgba(233, 238, 243, .12);
+    --tu: #7fe3ff; --otro: #ff7a90; --ojo: #ffb547;
+    --sans: "SF Pro Display", "SF Pro Text", -apple-system, "Helvetica Neue", sans-serif;
+    --num: "SF Mono", ui-monospace, Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); color: var(--ink); font-family: var(--sans); }
+  body { min-height: 100vh; padding: 48px clamp(20px, 5vw, 72px) 40px; }
+  button, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--tu); outline-offset: 3px; }
+
+  header { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap;
+           padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 30px; font-weight: 600; letter-spacing: -.01em; }
+  header p { color: var(--dim); font-size: 15px; line-height: 1.5; max-width: 62ch; margin-top: 10px; }
+  .mic { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--dim); }
+  .mic select { background: transparent; border: 1px solid var(--line); padding: 9px 12px; border-radius: 8px; min-width: 260px; }
+
+  main { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: clamp(28px, 4vw, 64px); padding-top: 36px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+
+  .paso { font-size: 14px; color: var(--dim); }
+  .paso b { color: var(--ink); font-weight: 500; }
+  .como { font-size: 17px; margin-top: 6px; }
+  .frase { font-size: clamp(26px, 3.2vw, 40px); line-height: 1.2; font-weight: 500; letter-spacing: -.015em;
+           margin: 22px 0 28px; max-width: 24ch; min-height: 2.4em; }
+  .frase.corta { font-size: clamp(44px, 6vw, 72px); font-weight: 600; }
+
+  .onda { position: relative; height: 140px; border-radius: 12px; background: rgba(127, 227, 255, .03); border: 1px solid var(--line); overflow: hidden; }
+  .onda canvas { width: 100%; height: 100%; display: block; }
+  .tiempo { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: var(--tu); }
+  .nivel { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; margin-top: 14px; font-size: 13px; color: var(--dim); }
+  .barra { position: relative; height: 6px; border-radius: 3px; background: linear-gradient(90deg, rgba(124,138,153,.25) 0 30%, rgba(127,227,255,.22) 30% 85%, rgba(255,181,71,.3) 85%); }
+  .barra i { position: absolute; top: -3px; width: 3px; height: 12px; border-radius: 2px; background: var(--ink); left: 0; transition: left .06s linear; }
+  #nivelTxt { font-family: var(--num); font-size: 12px; min-width: 9ch; text-align: right; }
+
+  .acciones { display: flex; gap: 12px; margin-top: 26px; flex-wrap: wrap; align-items: center; }
+  .btn { border: 1px solid var(--line); background: transparent; padding: 12px 18px; border-radius: 999px; font-size: 15px; cursor: pointer; }
+  .btn:hover { border-color: rgba(233,238,243,.35); }
+  .btn.grabar { background: var(--tu); color: #04141a; border-color: var(--tu); font-weight: 600; padding: 12px 24px; }
+  .btn.grabar.rec { background: var(--otro); border-color: var(--otro); color: #1d0509; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .msg { margin-top: 18px; font-size: 15px; min-height: 1.5em; color: var(--dim); }
+  .msg.bien { color: var(--tu); } .msg.mal { color: var(--ojo); }
+
+  .blanco { width: 100%; max-width: 460px; aspect-ratio: 1; margin: 0 auto; display: block; }
+  .leyenda { display: flex; gap: 18px; justify-content: center; font-size: 13px; color: var(--dim); margin-top: 10px; flex-wrap: wrap; }
+  .leyenda span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; }
+  .leyenda .t::before { background: var(--tu); } .leyenda .o::before { background: var(--otro); }
+  .leyenda .u::before { border-radius: 0; width: 14px; height: 0; border-top: 1px dashed var(--tu); }
+  .veredicto { text-align: center; margin-top: 16px; font-size: 15px; color: var(--dim); min-height: 3em; line-height: 1.5; }
+  .veredicto strong { display: block; font-size: 22px; color: var(--ink); font-weight: 600; }
+
+  ol { list-style: none; margin-top: 28px; border-top: 1px solid var(--line); counter-reset: p; }
+  ol li { counter-increment: p; display: grid; grid-template-columns: 2.2em 1fr auto; gap: 8px; padding: 9px 0;
+          border-bottom: 1px solid var(--line); font-size: 14px; color: var(--dim); cursor: pointer; }
+  ol li::before { content: counter(p); font-family: var(--num); font-size: 12px; }
+  ol li.hoy { color: var(--ink); } ol li.hoy::before { color: var(--tu); }
+  ol li em { font-style: normal; font-family: var(--num); font-size: 12px; }
+  ol li.listo em { color: var(--tu); }
+
+  .prueba { margin-top: 44px; padding-top: 28px; border-top: 1px solid var(--line); display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+  .prueba p { color: var(--dim); font-size: 15px; max-width: 52ch; line-height: 1.5; }
+  footer { margin-top: 36px; display: flex; justify-content: space-between; gap: 16px; color: var(--dim); font-size: 13px; flex-wrap: wrap; }
+  footer button { background: none; border: none; color: var(--dim); text-decoration: underline; cursor: pointer; font-size: 13px; }
+  @media (prefers-reduced-motion: reduce) { .barra i { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Tu voz para __ASISTENTE__</h1>
+    <p>Lee cada frase como hablas siempre. Con estas muestras __ASISTENTE__ aprende tu voz y solo tu “sí” destraba lo riesgoso. El audio no sale de tu computadora ni se guarda: solo queda la huella.</p>
+  </div>
+  <label class="mic">Micrófono
+    <select id="mic"><option>Dando permiso…</option></select>
+  </label>
+</header>
+
+<main>
+  <section aria-live="polite">
+    <div class="paso" id="paso"></div>
+    <div class="como" id="como"></div>
+    <div class="frase" id="frase"></div>
+    <div class="onda"><canvas id="onda"></canvas><div class="tiempo" id="tiempo"></div></div>
+    <div class="nivel"><span>Nivel</span><div class="barra"><i id="aguja"></i></div><span id="nivelTxt">—</span></div>
+    <div class="acciones">
+      <button class="btn grabar" id="grabar">Grabar</button>
+      <button class="btn" id="otra">Repetir</button>
+      <button class="btn" id="saltar">Saltar</button>
+    </div>
+    <div class="msg" id="msg">Cuando estés listo, presiona Grabar y lee la frase.</div>
+
+    <div class="prueba">
+      <button class="btn grabar" id="porOrion">Grabar mis sí con __ASISTENTE__</button>
+      <p><span id="porOrionTxt">El paso que más ayuda: tus “sí” grabados por el mismo oído con el que __ASISTENTE__ los revisa. Presiona, dile <b>“Oye __PALABRA__, sí confirmo”</b> y, sin volver a decir su nombre, sigue con otras: “confirmo”, “dale”, “adelante”, “sí, hazlo”, “procede”, “claro que sí”. Te contesta “Quedó” en cada una. Unas 8 bastan.</span></p>
+    </div>
+    <div class="prueba">
+      <button class="btn" id="probar">Pruébame</button>
+      <p>Di “sí, hazlo” y te digo si __ASISTENTE__ te reconoce. Pídele a alguien más que lo diga y verás que no pasa.</p>
+    </div>
+  </section>
+
+  <aside>
+    <svg class="blanco" id="blanco" viewBox="-200 -200 400 400" role="img" aria-label="Qué tanto se parece cada muestra a tu voz"></svg>
+    <div class="leyenda"><span class="t">Tus muestras</span><span class="o">Otras voces</span><span class="u">Hasta dónde te acepta</span></div>
+    <div class="veredicto" id="veredicto">Entre más al centro, más se parece a tu voz.</div>
+    <ol id="lista"></ol>
+  </aside>
+</main>
+
+<footer>
+  <span id="cuenta"></span>
+  <button id="borrar">Empezar de cero</button>
+</footer>
+
+<script>
+const TOKEN = '__TOKEN__';
+const PASOS = [
+  { esc: 'normal',    como: 'Tu voz de siempre, como en una plática.', frase: 'Hoy en la mañana estuve revisando unos pendientes, luego salí a comer y en la tarde le seguí a lo de la chamba.', seg: 8 },
+  { esc: 'normal',    como: 'Otra frase, igual de normal.', frase: 'La neta esta semana estuvo pesada, pero ya quedó casi todo; nomás falta checar unos pendientes y listo.', seg: 8 },
+  { esc: 'bajito',    como: 'Bajito, como cuando ya estás cansado.', frase: 'Ya es tarde, mejor lo dejamos para mañana, estoy bien cansado.', seg: 6 },
+  { esc: 'energia',   como: 'Con energía, como cuando algo salió bien.', frase: '¡A huevo, ya quedó! Está bien chido cómo se ve, súbelo de una vez.', seg: 6 },
+  { esc: 'rapido',    como: 'Rápido, como cuando traes prisa.', frase: 'Ábreme el repo, checa los logs y dime qué truena, que tengo junta en cinco minutos.', seg: 6 },
+  { esc: 'ruido',     como: 'Con ruido: pon música o la tele bajita y léela normal.', frase: 'Ponle pausa a la música y dime qué tengo pendiente para hoy en la tarde.', seg: 7 },
+  { esc: 'otromic',   como: 'Con el otro micrófono: cámbialo arriba (audífonos o el de la computadora).', frase: 'Estoy probando con el otro micrófono para que me reconozcas desde donde sea.', seg: 7 },
+  { esc: 'si',        como: 'Ahora los “sí”, que es lo que __ASISTENTE__ revisa. Dilo normal.', frase: 'Sí', seg: 3, corta: true },
+  { esc: 'si',        como: 'Como cuando le confirmas algo.', frase: 'Sí, hazlo', seg: 3, corta: true },
+  { esc: 'si',        como: 'Rápido y seco.', frase: 'Dale', seg: 3, corta: true },
+  { esc: 'si',        como: 'Con calma.', frase: 'Sí, confírmalo', seg: 3, corta: true },
+  { esc: 'si-bajito', como: 'Bajito, casi en voz baja.', frase: 'Sí, hazlo', seg: 3, corta: true },
+  { esc: 'si-lejos',  como: 'Un poco más lejos del micrófono, como a un metro.', frase: 'Órale, sí', seg: 3, corta: true },
+];
+const SECTOR = { normal: 'Normal', bajito: 'Bajito', energia: 'Energía', rapido: 'Rápido', ruido: 'Con ruido', otromic: 'Otro micro',
+                 si: '“Sí”', 'si-bajito': '“Sí” bajito', 'si-lejos': '“Sí” lejos', 'si-orion': '“Sí” por __ASISTENTE__' };
+const $ = id => document.getElementById(id);
+let paso = 0, hechos = new Set(), stream, ctx, src, analyser, proc, chunks = [], grabando = null, ocupado = false;
+let puntos = [], otros = [], umbral = 0.72, prueba = null;
+
+async function api(accion, body, q = '') {
+  const r = await fetch('/api/voz/web/' + accion + q, { method: 'POST', headers: { 'X-Voz': TOKEN }, body });
+  return r.ok ? r.json() : { ok: false, msg: '__ASISTENTE__ no contestó (' + r.status + '). ¿Está prendido?' };
+}
+
+// ── micrófono crudo, igual que lo oye __ASISTENTE__: sin cancelar eco, sin quitar ruido, sin subir volumen ──
+async function abrir(id) {
+  stream?.getTracks().forEach(t => t.stop());
+  stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: id ? { exact: id } : undefined,
+    echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+  ctx = ctx || new AudioContext();
+  src?.disconnect();
+  src = ctx.createMediaStreamSource(stream);
+  analyser = ctx.createAnalyser(); analyser.fftSize = 2048;
+  proc = ctx.createScriptProcessor(4096, 1, 1);
+  proc.onaudioprocess = e => { if (grabando) chunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+  src.connect(analyser); src.connect(proc); proc.connect(ctx.destination);
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+  const actual = stream.getAudioTracks()[0].getSettings().deviceId;
+  $('mic').innerHTML = devs.map(d => `<option value="${d.deviceId}" ${d.deviceId === actual ? 'selected' : ''}>${d.label || 'Micrófono'}</option>`).join('');
+}
+$('mic').onchange = e => abrir(e.target.value).catch(err => msg('No pude abrir ese micrófono: ' + err.message, 'mal'));
+
+function wav(muestras, rate) {  // 16 bits, mono
+  const n = muestras.reduce((a, c) => a + c.length, 0), b = new DataView(new ArrayBuffer(44 + n * 2));
+  const s = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  s(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); s(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true);
+  b.setUint16(22, 1, true); b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true); b.setUint16(32, 2, true);
+  b.setUint16(34, 16, true); s(36, 'data'); b.setUint32(40, n * 2, true);
+  let o = 44; for (const c of muestras) for (const v of c) { b.setInt16(o, Math.max(-1, Math.min(1, v)) * 0x7fff, true); o += 2; }
+  return new Blob([b], { type: 'audio/wav' });
+}
+
+// ── onda y nivel en vivo ──
+const cv = $('onda'), g = cv.getContext('2d');
+function dibujar() {
+  const w = cv.width = cv.clientWidth * devicePixelRatio, h = cv.height = cv.clientHeight * devicePixelRatio;
+  g.clearRect(0, 0, w, h);
+  if (analyser) {
+    const d = new Float32Array(analyser.fftSize); analyser.getFloatTimeDomainData(d);
+    let pico = 0; for (const v of d) pico = Math.max(pico, Math.abs(v));
+    g.lineWidth = 2 * devicePixelRatio; g.strokeStyle = grabando ? '#7fe3ff' : 'rgba(124,138,153,.7)'; g.beginPath();
+    for (let i = 0; i < d.length; i++) { const x = i / d.length * w, y = h / 2 + d[i] * h * .45; i ? g.lineTo(x, y) : g.moveTo(x, y); }
+    g.stroke();
+    const db = 20 * Math.log10(pico + 1e-6), pos = Math.max(0, Math.min(1, (db + 60) / 60));
+    $('aguja').style.left = `calc(${pos * 100}% - 1px)`;
+    $('nivelTxt').textContent = pico > 0.98 ? 'Satura' : db < -42 ? 'Muy bajito' : `${Math.round(db)} dB`;
+    $('nivelTxt').style.color = pico > 0.98 ? 'var(--ojo)' : '';
+  }
+  if (grabando) $('tiempo').style.width = Math.min(100, (performance.now() - grabando.t0) / (grabando.seg * 10)) + '%';
+  requestAnimationFrame(dibujar);
+}
+
+function msg(t, cls = '') { $('msg').textContent = t; $('msg').className = 'msg ' + cls; }
+
+function mostrar() {
+  const p = PASOS[paso];
+  $('paso').innerHTML = paso < PASOS.length ? `Paso <b>${paso + 1}</b> de ${PASOS.length}` : '<b>Listo</b>';
+  $('como').textContent = p ? p.como : 'Ya tengo tus muestras. Prueba abajo que te reconozca.';
+  $('frase').textContent = p ? p.frase : '';
+  $('frase').className = 'frase' + (p?.corta ? ' corta' : '');
+  $('grabar').disabled = !p; $('saltar').disabled = !p;
+  $('lista').innerHTML = PASOS.map((s, i) => `<li class="${i === paso ? 'hoy' : ''} ${hechos.has(i) ? 'listo' : ''}" data-i="${i}">
+    <span>${s.corta ? '“' + s.frase + '”' : SECTOR[s.esc]}</span><em>${hechos.has(i) ? 'listo' : ''}</em></li>`).join('');
+  $('lista').querySelectorAll('li').forEach(li => li.onclick = () => { if (!grabando && !ocupado) { paso = +li.dataset.i; mostrar(); } });
+}
+
+async function grabar(seg) {
+  if (ctx.state === 'suspended') await ctx.resume();
+  chunks = []; grabando = { t0: performance.now(), seg };
+  return new Promise(res => { grabando.fin = res; grabando.timer = setTimeout(parar, seg * 1000); });
+}
+function parar() {
+  if (!grabando) return;
+  clearTimeout(grabando.timer); const fin = grabando.fin; grabando = null; $('tiempo').style.width = '0';
+  fin(wav(chunks, ctx.sampleRate));
+}
+
+$('grabar').onclick = async () => {
+  if (grabando) return parar();
+  if (ocupado) return;
+  const p = PASOS[paso];
+  $('grabar').textContent = 'Listo'; $('grabar').classList.add('rec'); msg('Grabando… lee la frase.');
+  const audio = await grabar(p.seg);
+  $('grabar').textContent = 'Grabar'; $('grabar').classList.remove('rec');
+  ocupado = true; msg('Analizando tu voz…');
+  const r = await api('muestra', audio, '?esc=' + p.esc);
+  ocupado = false;
+  if (!r.ok) return msg(r.msg || 'No quedó. Repítela.', 'mal');
+  hechos.add(paso);
+  if (r.parecido != null) puntos.push({ esc: p.esc, p: r.parecido });
+  msg(r.parecido != null ? `Quedó. Se parece ${Math.round(r.parecido * 100)}% a tus otras muestras.` : 'Quedó. Es la primera.', 'bien');
+  pintar();
+  paso = PASOS.findIndex((_, i) => !hechos.has(i));
+  if (paso < 0) { paso = PASOS.length; await calibrar(); }
+  mostrar();
+};
+$('otra').onclick = () => { if (!grabando && !ocupado) { hechos.delete(paso); mostrar(); msg('Vuelve a grabarla cuando quieras.'); } };
+$('saltar').onclick = () => { if (!grabando && !ocupado) { paso = Math.min(PASOS.length, paso + 1); mostrar(); } };
+
+async function calibrar() {
+  msg('Comparando tu voz contra otras voces…');
+  const r = await api('calibrar');
+  if (r.umbral) {
+    umbral = r.umbral; puntos = r.genuinos; otros = r.impostores;
+    $('veredicto').innerHTML = `<strong>${r.ok ? 'Te tengo' : 'Todavía no'}</strong>${r.msg}`;
+    msg(`__ASISTENTE__ te acepta desde ${Math.round(umbral * 100)}% de parecido.`, r.ok ? 'bien' : 'mal');
+  } else msg(r.msg, 'mal');
+  pintar(); cuenta();
+}
+
+$('probar').onclick = async () => {
+  if (grabando || ocupado) return;
+  $('probar').textContent = 'Escuchando…'; msg('Di “sí, hazlo”.');
+  const audio = await grabar(3);
+  $('probar').textContent = 'Pruébame'; ocupado = true; msg('Revisando…');
+  const r = await api('probar', audio);
+  ocupado = false;
+  if (r.parecido == null) return msg(r.msg === 'no hay voz registrada' ? 'Primero graba tus muestras.' : 'No oí voz. Acércate y repítelo.', 'mal');
+  prueba = r;
+  $('veredicto').innerHTML = `<strong>${r.ok ? 'Eres tú' : 'No te reconocí'}</strong>${Math.round(r.parecido * 100)}% de parecido; __ASISTENTE__ pide ${Math.round(r.umbral * 100)}%.`;
+  msg(r.ok ? 'Así es como __ASISTENTE__ revisa tus “sí”.' : 'Si sí eras tú, graba más “sí” en este mismo lugar.', r.ok ? 'bien' : 'mal');
+  pintar();
+};
+
+// ── tus sí por el oído de __ASISTENTE__: lo que le digas en estos 2.5 min se vuelve muestra (no le llega a Claude) ──
+let porOrion = null;
+async function terminarPorOrion() {
+  clearInterval(porOrion); porOrion = null;
+  await api('orion', null, '?fin');
+  $('porOrion').textContent = 'Grabar mis sí con __ASISTENTE__';
+  await calibrar();
+}
+$('porOrion').onclick = async () => {
+  if (porOrion) return terminarPorOrion();
+  const r = await api('orion');
+  if (!r.ok) return msg('__ASISTENTE__ no contestó. ¿Está prendido?', 'mal');
+  const fin = Date.now() + 150000;
+  $('porOrion').textContent = 'Terminar';
+  porOrion = setInterval(async () => {
+    const e = await api('orion', null, '?ver'), s = Math.max(0, Math.round((fin - Date.now()) / 1000));
+    $('porOrionTxt').innerHTML = `Dile <b>“Oye __PALABRA__, sí confirmo”</b> y sigue con otras afirmaciones. Van <b>${e.n}</b> · quedan ${s} s.`;
+    if (!e.activo || s === 0) terminarPorOrion();
+  }, 1500);
+};
+
+// ── el blanco: entre más al centro, más se parece a tu voz; el anillo es hasta dónde te acepta ──
+const R = 170, MIN = 0.3, radio = p => Math.max(0, Math.min(1, (1 - p) / (1 - MIN))) * R;
+function pintar() {
+  const secs = Object.keys(SECTOR), ang = (esc, i, n) => {
+    const k = Math.max(0, secs.indexOf(esc)), a0 = (k / secs.length) * 2 * Math.PI - Math.PI / 2;
+    return a0 + ((i + 1) / (n + 1)) * (2 * Math.PI / secs.length);
+  };
+  let s = '';
+  for (const p of [0.9, 0.7, 0.5]) s += `<circle r="${radio(p)}" fill="none" stroke="rgba(233,238,243,.08)"/><text x="4" y="${-radio(p) + 12}" fill="#7c8a99" font-size="9" font-family="SF Mono, ui-monospace">${p * 100}%</text>`;
+  secs.forEach((k, i) => { const a = (i / secs.length) * 2 * Math.PI - Math.PI / 2;
+    s += `<line x1="0" y1="0" x2="${Math.cos(a) * R}" y2="${Math.sin(a) * R}" stroke="rgba(233,238,243,.05)"/>`;
+    const am = a + Math.PI / secs.length;
+    s += `<text x="${Math.cos(am) * (R + 18)}" y="${Math.sin(am) * (R + 18) + 3}" fill="#7c8a99" font-size="9.5" text-anchor="middle">${SECTOR[k]}</text>`; });
+  s += `<circle class="umbral" r="${radio(umbral)}" fill="rgba(127,227,255,.05)" stroke="#7fe3ff" stroke-dasharray="3 4"/>`;
+  otros.forEach((p, i) => { const a = (i / otros.length) * 2 * Math.PI + .3;
+    s += `<circle cx="${Math.cos(a) * radio(p)}" cy="${Math.sin(a) * radio(p)}" r="4" fill="#ff7a90" opacity=".85"><title>Otra voz: ${Math.round(p * 100)}%</title></circle>`; });
+  const porEsc = {}; puntos.forEach(p => (porEsc[p.esc] = porEsc[p.esc] || []).push(p));
+  for (const [esc, ps] of Object.entries(porEsc)) ps.forEach((p, i) => { const a = ang(esc, i, ps.length);
+    s += `<circle cx="${Math.cos(a) * radio(p.p)}" cy="${Math.sin(a) * radio(p.p)}" r="5" fill="#7fe3ff"><title>${SECTOR[esc] || esc}: ${Math.round(p.p * 100)}%</title></circle>`; });
+  if (prueba) s += `<circle r="7" cx="0" cy="${-radio(prueba.parecido)}" fill="none" stroke="#e9eef3" stroke-width="2"><title>Tu prueba: ${Math.round(prueba.parecido * 100)}%</title></circle>`;
+  s += '<circle r="2.5" fill="#e9eef3"/>';
+  $('blanco').innerHTML = s;
+}
+
+async function cuenta() {
+  const r = await api('estado');
+  $('cuenta').textContent = r.muestras?.length ? `${r.muestras.length} muestras guardadas · __ASISTENTE__ te acepta desde ${Math.round(r.umbral * 100)}%` : 'Sin muestras todavía';
+  return r;
+}
+$('borrar').onclick = async () => {
+  if (!confirm('¿Borrar todas las muestras de tu voz? Mientras no grabes nuevas, cualquier “sí” vuelve a funcionar.')) return;
+  await api('borrar'); hechos.clear(); puntos = []; otros = []; prueba = null; paso = 0; umbral = 0.72;
+  $('veredicto').textContent = 'Entre más al centro, más se parece a tu voz.'; mostrar(); pintar(); cuenta(); msg('Listo, empezamos de cero.');
+};
+
+(async () => {
+  mostrar(); pintar(); requestAnimationFrame(dibujar);
+  try { await abrir(); } catch (e) { msg('Necesito permiso del micrófono: dale Permitir arriba en el navegador.', 'mal'); }
+  const r = await cuenta();
+  if ((r.muestras || []).length >= 5) await calibrar();
+})();
+</script>
+</body>
+</html>

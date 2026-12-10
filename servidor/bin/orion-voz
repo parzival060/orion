@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""Huella de tu voz, para que solo TU "sí" destrabe acciones riesgosas. Todo en tu compu (resemblyzer).
+La página http://127.0.0.1:<puerto>/voz toma las muestras por escenario (normal, bajito, con energía, con ruido, otro
+micrófono y varios "sí" cortos) y calibra el umbral con tu voz contra las voces del sistema. Comandos:
+  orion-voz agregar AUDIO ESCENARIO   revisa la calidad y la suma a la huella (JSON)
+  orion-voz verificar AUDIO [--json]  sale 0 si eres tú, 1 si no, 2 sin registro, 3 sin voz
+  orion-voz servir                    se queda cargado: lee rutas por stdin y contesta una línea JSON por cada una
+  orion-voz calibrar                  fija el umbral con tus muestras y las voces del sistema (JSON)
+  orion-voz estado [--json] | borrar
+Solo se guarda la huella numérica de cada muestra (no el audio), en ~/.orion/voz (0600). Necesita los paquetes
+opcionales de voz (requisitos.txt)."""
+import json, os, subprocess, sys, tempfile, time
+import warnings; warnings.filterwarnings('ignore')
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import plataforma as PL  # noqa: E402
+
+
+def _extras(*mods):
+    """Los paquetes opcionales (requisitos.txt). Si faltan aquí pero existe ~/.orion/venv, se corre con ese Python."""
+    import importlib.util
+    if all(importlib.util.find_spec(m) for m in mods):
+        return True
+    py = PL.python_extras()
+    if os.path.abspath(py) != os.path.abspath(sys.executable):
+        sys.exit(subprocess.run([py, os.path.abspath(__file__), *sys.argv[1:]]).returncode)
+    return False
+
+np = None  # numpy se carga solo si el comando lo usa
+
+DIR = str(PL.ORION / 'voz')
+DB = os.path.join(DIR, 'voz.json')
+IMPOSTORES = os.path.join(DIR, 'voz-impostores.npy')  # voces del sistema diciendo "sí": lo que NO debe pasar
+UMBRAL_INICIAL = 0.72
+MAX = 40
+_enc = []
+
+
+def cargar():
+    try:
+        d = json.load(open(DB, encoding='utf-8'))
+    except (OSError, ValueError):
+        return {'muestras': [], 'umbral': UMBRAL_INICIAL}
+    if isinstance(d, list):  # formato viejo: solo una lista de huellas
+        d = {'muestras': [{'e': e, 'esc': 'normal', 't': 0} for e in d], 'umbral': UMBRAL_INICIAL}
+    return d
+
+
+def guardar(d):
+    os.makedirs(DIR, mode=0o700, exist_ok=True)
+    fd = os.open(DB + '.tmp', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        json.dump(d, f)
+    os.replace(DB + '.tmp', DB)
+
+
+def encoder():
+    if not _enc:
+        from resemblyzer import VoiceEncoder
+        _enc.append(VoiceEncoder('cpu', verbose=False))
+    return _enc[0]
+
+
+def leer(path):
+    """Audio crudo a 16 kHz (para medir nivel y saturación) y la voz sin silencios (para la huella)."""
+    import librosa
+    from resemblyzer import preprocess_wav
+    crudo, _ = librosa.load(path, sr=16000, mono=True)
+    return crudo, preprocess_wav(crudo, source_sr=16000)
+
+
+def puntaje(h, embs):
+    # ponytail: promedio de las 3 muestras más parecidas (no del centro): así un "sí" bajito se compara con tus
+    # "sí" bajitos y no con tu voz de podcast. Si con muchas muestras falla, umbral por escenario.
+    if not embs:
+        return 0.0
+    s = sorted((float(h @ e) for e in embs), reverse=True)
+    return float(np.mean(s[:3]))
+
+
+def out(d, code=0):
+    print(json.dumps(d, ensure_ascii=False))
+    sys.exit(code)
+
+
+def agregar(path, esc):
+    d = cargar()
+    crudo, voz = leer(path)
+    corto = esc.startswith('si')
+    seg = len(voz) / 16000
+    nivel = float(20 * np.log10(np.sqrt(np.mean(crudo ** 2)) + 1e-9))
+    recorte = float(np.mean(np.abs(crudo) > 0.98))
+    base = {'seg': round(seg, 1), 'nivel': round(nivel)}
+    if seg < (0.3 if corto else 1.2):
+        out({'ok': False, 'msg': 'Casi no se oyó voz. Acércate al micrófono y repítela.', **base})
+    if recorte > 0.005:
+        out({'ok': False, 'msg': 'Se saturó el micrófono. Aléjate un poco o habla un poco más suave.', **base})
+    if nivel < (-52 if any(k in esc for k in ('bajito', 'lejos', 'orion')) else -46):
+        out({'ok': False, 'msg': 'Quedó muy bajito. Acércate un poco al micrófono.', **base})
+    h = encoder().embed_utterance(voz)
+    embs = [np.array(m['e']) for m in d['muestras']]
+    p = puntaje(h, embs)
+    # las del asistente vienen por otro micrófono y otro camino: se parecen menos a las de la página y es justo lo que falta
+    if len(embs) >= 4 and p < 0.55 and esc != 'si-orion':
+        out({'ok': False, 'msg': 'Esta no se parece a tus otras muestras. ¿Hablaba alguien más o había mucho ruido? Repítela.',
+             'parecido': round(p, 3), **base})
+    d['muestras'] = (d['muestras'] + [{'e': h.tolist(), 'esc': esc, 't': time.time()}])[-MAX:]
+    guardar(d)
+    out({'ok': True, 'msg': 'Quedó.', 'parecido': round(p, 3) if embs else None, 'total': len(d['muestras']), **base})
+
+
+def impostores():
+    if os.path.exists(IMPOSTORES):
+        return list(np.load(IMPOSTORES))
+    from resemblyzer import preprocess_wav
+    frases = ['Sí, hazlo', 'Dale', 'Sí, confírmalo', 'Órale, sí']
+    tmp, embs = tempfile.mkdtemp(), []
+    for i, v in enumerate(PL.voces_es()):
+        b = PL.hablar_wav(frases[i % len(frases)], v)
+        if b:
+            f = os.path.join(tmp, f'{i}.wav')
+            with open(f, 'wb') as h:
+                h.write(b)
+            w = preprocess_wav(f)
+            if len(w) > 16000 * 0.3:
+                embs.append(encoder().embed_utterance(w))
+            os.remove(f)
+    os.makedirs(DIR, mode=0o700, exist_ok=True)
+    np.save(IMPOSTORES, np.array(embs))
+    return embs
+
+
+def calibrar():
+    d = cargar()
+    embs = [np.array(m['e']) for m in d['muestras']]
+    if len(embs) < 5:
+        out({'ok': False, 'msg': 'Faltan muestras: graba al menos 5, varias de ellas "sí" cortos.'})
+    gen = [{'esc': m['esc'], 'p': puntaje(embs[i], embs[:i] + embs[i + 1:])} for i, m in enumerate(d['muestras'])]
+    imp = [puntaje(h, embs) for h in impostores()]
+    cortos = sorted(g['p'] for g in gen if g['esc'].startswith('si')) or sorted(g['p'] for g in gen)
+    bajo = cortos[int((len(cortos) - 1) * 0.1)]  # tu "sí" más flojo (percentil 10)
+    techo = max(imp) if imp else 0.6
+    sep = bajo - techo
+    # las voces del sistema son impostores fáciles (una persona real se parece más), así que el umbral no baja de
+    # tu "sí" más flojo menos 0.06: deja pasar tus sí y le exige más a cualquier otro
+    d['umbral'] = round(float(min(0.86, max(0.6, (bajo + techo) / 2, bajo - 0.06))), 3)
+    guardar(d)
+    msg = ('Tu voz quedó bien separada de las demás.' if sep >= 0.08 else
+           'Quedó justo: graba más "sí" cortos, en un lugar más callado.' if sep >= 0 else
+           'Tus "sí" se parecen demasiado a otras voces: grábalos de nuevo, más cerca del micrófono y sin ruido.')
+    out({'ok': sep >= 0, 'umbral': d['umbral'], 'separacion': round(sep, 3), 'msg': msg,
+         'genuinos': [{'esc': g['esc'], 'p': round(g['p'], 3)} for g in gen], 'impostores': [round(x, 3) for x in imp]})
+
+
+def medir(path):
+    """(código, datos): 0 eres tú, 1 no, 2 sin registro, 3 sin voz. 'seg' es cuánta voz quedó sin silencios."""
+    d = cargar()
+    if not d['muestras']:
+        return 2, {'msg': 'no hay voz registrada'}
+    _, voz = leer(path)
+    seg = round(len(voz) / 16000, 2)
+    if len(voz) < 16000 * 0.3:
+        return 3, {'msg': 'no oí voz', 'seg': seg}
+    p = puntaje(encoder().embed_utterance(voz), [np.array(m['e']) for m in d['muestras']])
+    return (0 if p >= d['umbral'] else 1), {'parecido': round(p, 3), 'umbral': d['umbral'], 'seg': seg}
+
+
+def verificar(path, js):
+    code, r = medir(path)
+    if js:
+        out({'ok': code == 0, **r}, code)
+    print(f"parecido {r['parecido']:.2f} (umbral {r['umbral']})" if 'parecido' in r else r['msg'])
+    sys.exit(code)
+
+
+def servir():
+    """Para el servidor: el modelo se carga una sola vez y cada sí se revisa en una fracción de segundo."""
+    import librosa  # noqa: F401  (se carga aquí, no en el primer sí)
+    encoder()
+    for line in sys.stdin:
+        try:
+            code, r = medir(line.strip())
+        except Exception as e:  # un audio roto no tumba al verificador
+            code, r = 4, {'msg': str(e)[:120]}
+        print(json.dumps({'code': code, **r}), flush=True)
+
+
+def main(a):
+    global np
+    js = '--json' in a
+    a = [x for x in a if x != '--json']
+    if a[:1] not in (['estado'], ['borrar']):
+        if not _extras('numpy', 'resemblyzer', 'librosa'):
+            msg = 'faltan los paquetes de voz (resemblyzer, librosa): ver servidor/requisitos.txt'
+            out({'ok': False, 'code': 4, 'msg': msg}, 4) if js or a[:1] != ['servir'] else sys.exit(msg)
+        import numpy as np
+    if a[:1] == ['estado']:
+        d = cargar()
+        if js:
+            out({'muestras': [{'esc': m['esc'], 't': m['t']} for m in d['muestras']], 'umbral': d['umbral']})
+        puerto = os.environ.get('ORION_PUERTO') or PL.config()['puerto']
+        print(f"voz registrada ({len(d['muestras'])} muestras, umbral {d['umbral']})" if d['muestras'] else
+              f'no hay voz registrada; abre http://127.0.0.1:{puerto}/voz')
+    elif a[:1] == ['borrar']:
+        for f in (DB, IMPOSTORES):
+            if os.path.exists(f):
+                os.remove(f)
+        out({'ok': True, 'msg': 'Borré la huella de tu voz.'}) if js else print('borré la huella de tu voz')
+    elif a[:1] in (['agregar'], ['registrar']) and len(a) > 1:
+        agregar(a[1], a[2] if len(a) > 2 else 'normal')
+    elif a[:1] == ['servir']:
+        servir()
+    elif a[:1] == ['calibrar']:
+        calibrar()
+    elif a[:1] == ['verificar'] and len(a) > 1:
+        verificar(a[1], js)
+    else:
+        print(__doc__); sys.exit(2)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

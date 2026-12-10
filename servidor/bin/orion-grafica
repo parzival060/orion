@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Enseña una gráfica de barras en el holograma del asistente (la arma el servidor al ver este comando).
+  orion-grafica "Título" "Nombre=valor" ["Nombre=valor" ...] [--unidad seguidores] [--nota "fuente o periodo"]
+  Hasta 8 valores: barras con su número. Más (o con --serie): columnas en el tiempo, hasta 90 ("15/10=731" ...)."""
+import json, sys
+
+args, opc, serie = [], {'--unidad': '', '--nota': ''}, False
+it = iter(sys.argv[1:])
+for a in it:
+    if a == '--serie':
+        serie = True
+    elif a in opc:
+        opc[a] = next(it, '')
+    else:
+        args.append(a)
+barras = []
+for a in args[1:]:
+    n, _, v = a.rpartition('=')
+    try:
+        barras.append({'n': n.strip()[:28], 'v': float(v.replace(',', '').replace('%', ''))})
+    except ValueError:
+        sys.exit(f'no entendí "{a}": usa Nombre=valor')
+if not args or not barras:
+    sys.exit(__doc__)
+serie = serie or len(barras) > 8
+barras = barras[-90:] if serie else barras[:8]
+print(f"gráfica lista en el holograma: {args[0]} ({len(barras)} {'puntos' if serie else 'barras'})")
+print('datos: ' + json.dumps({'titulo': args[0], 'unidad': opc['--unidad'], 'nota': opc['--nota'], 'serie': serie, 'barras': barras}, ensure_ascii=False))

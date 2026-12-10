@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Los ojos del asistente. Toma lo que pediste ver y escribe las rutas de las imágenes (el asistente las abre con Read).
+  orion-ver pantalla              una imagen por monitor
+  orion-ver camara [seg] [iphone] una foto; con seg > 1, una por segundo (para ver qué está pasando)
+Las imágenes viven en ~/.orion/vista y se borran solas a los 2 minutos (el servidor las limpia)."""
+import os, subprocess, sys, time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import plataforma as PL  # noqa: E402
+
+D = PL.ORION / 'vista'
+
+
+def main(a):
+    D.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for f in D.iterdir():
+        if time.time() - f.stat().st_mtime > 120:
+            f.unlink(missing_ok=True)
+    if a[:1] == ['pantalla']:
+        fs = PL.captura_pantalla(D)
+        if not fs:
+            print('no pude ver la pantalla' + (' (¿falta el permiso de Grabación de pantalla?)' if PL.SO == 'mac' else ''))
+            return 1
+        print('\n'.join(fs))
+        # ¿hay algo sensible a la vista? (config.sensibles): el asistente pregunta antes de abrir las imágenes.
+        # Solo dice la app y qué lo delató, no el título completo.
+        sens = PL.sensibles_re(PL.config()['sensibles'])
+        if sens:
+            hits = sorted({(v.split('\t')[0] or 'ventana', m.group(0).lower()) for v in PL.ventanas() if (m := sens.search(v))})
+            if hits:
+                print('AVISO: hay algo sensible a la vista (' + ', '.join(f'{x}: {w}' for x, w in hits) +
+                      '). Pregúntale antes de abrir las imágenes.')
+        return 0
+    if a[:1] in (['camara'], ['cámara']):
+        s = min(10, int(a[1])) if len(a) > 1 and a[1].isdigit() else 1
+        iphone = 'iphone' in a[1:]
+        fs = PL.foto_camara(D, s, iphone)
+        if not fs:
+            print(f"no pude abrir la cámara{' del iPhone' if iphone else ''} (¿permiso de cámara, falta ffmpeg o la usa otra app?)")
+            return 1
+        print('\n'.join(fs))
+        # quién sale, si ya registraste caras (reconocimiento local, ver orion-caras)
+        if not os.environ.get('ORION_SIN_CARAS') and (PL.ORION / 'caras' / 'caras.json').exists():
+            r = subprocess.run(PL.comando('orion-caras', 'quien', *fs), capture_output=True, text=True, encoding='utf-8', timeout=120)
+            print(r.stdout.strip())
+        return 0
+    print('uso: orion-ver pantalla | orion-ver camara [segundos] [iphone]')
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

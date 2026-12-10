@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""El asistente en el iPhone y los AirPods: copia el token del atajo al portapapeles (sin mostrarlo; tu iPhone lo pega con
+el portapapeles universal) y dice cómo armar el atajo. El portapapeles se limpia solo a los 3 minutos.
+Necesita config.funciones.remota = true y un túnel (config.tunel: el nombre del host público, p. ej. asistente.midominio.com)."""
+import os, re, subprocess, sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import plataforma as PL  # noqa: E402
+
+LIMPIA = 'import sys, time, plataforma as P; t = sys.stdin.read(); time.sleep(180); P.portapapeles() == t and P.portapapeles("")'
+
+
+def main():
+    c = PL.config()
+    try:
+        t = (PL.ORION / 'voz-remota.token').read_text(encoding='utf-8').strip()
+    except OSError:
+        print('Falta el token: arranca el servidor una vez.')
+        return 1
+    host = re.sub(r'^https?://', '', str(c.get('tunel') or '').strip()).strip('/')
+    if not host:
+        print('Falta "tunel" en ~/.orion/config.json: el nombre público de tu túnel (por ejemplo asistente.midominio.com).')
+        return 1
+    if not c['funciones'].get('remota'):
+        print('Ojo: config.funciones.remota está en false; ponlo en true y reinicia el servidor.')
+    PL.portapapeles('Bearer ' + t)
+    # un Python aparte espera 3 min y borra el portapapeles si sigue ahí el token (el token va por stdin, no en la línea)
+    p = subprocess.Popen([sys.executable, '-c', LIMPIA], stdin=subprocess.PIPE, cwd=str(PL.SERVIDOR), text=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=os.name != 'nt',
+                         creationflags=getattr(subprocess, 'DETACHED_PROCESS', 0))
+    p.stdin.write('Bearer ' + t)
+    p.stdin.close()
+    print(f'''Copié el token (vale 3 minutos en el portapapeles). En el iPhone, app Atajos → "+" → nómbralo "{c['asistente']}" y agrega:
+
+ 1. Dictar texto         Idioma: Español (México) · Dejar de escuchar: Después de una pausa
+ 2. Obtener contenido de URL
+      URL:     https://{host}/orion/voz
+      Método:  POST
+      Encabezados:  Authorization  =  (mantén presionado y Pegar: viene de la compu)
+      Cuerpo de la solicitud: JSON → agregar campo Texto: clave "texto", valor "Texto dictado"
+ 3. Obtener valor del diccionario    Clave: texto
+ 4. Leer texto                       (el valor del diccionario)
+
+Luego: "Oye Siri, {c['asistente']}" desde el iPhone, los AirPods o el carro. Lo riesgoso no se confirma desde ahí.''')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
